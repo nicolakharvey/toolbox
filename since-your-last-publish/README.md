@@ -3,54 +3,48 @@
 A nightly check that shows you the work you have done and not written up yet.
 
 Most reminders run on a clock. Every night they look at that day, tell you about
-it, and forget. Miss three nights and those three days are gone.
+it, and forget. Miss three nights and those three days are gone. This one counts
+from the last time you published, so go quiet for a fortnight and night fifteen
+hands you the whole fortnight.
 
-This one counts from the last time you published. Go quiet for a fortnight and
-night fifteen hands you the whole fortnight.
+For anyone keeping a record that runs behind the work: a changelog, a blog, a
+portfolio, a build ledger, a newsletter.
 
 **You need:** a Mac, plus `git` and `python3`. Both ship with the Command Line
-Tools, and if you have never installed those, the first run pops a dialog that
-does it for you. Your work needs to be in git repos.
-
-**Who it suits.** Anyone keeping a record that runs behind the work: a
-changelog, a blog, a portfolio, a build ledger, a newsletter.
+Tools, and the first run pops the installer if you have never used them. Your
+work needs to be in git repos.
 
 ## Set it up
 
-Open `since-your-last-publish.sh` and edit the CONFIG block at the top. Every
-line is explained in the file. The two that matter:
+Edit the CONFIG block at the top of `since-your-last-publish.sh`. Every line is
+explained in the file. The two that matter:
 
 ```
 PUBLISH_REPO="$HOME/Desktop/build-log"     # the repo you publish FROM
 WATCH_DIRS=( "$HOME"/Projects/*/ )         # where your work lives
 ```
 
-The glob looks one level down. `$HOME/Projects/*/` finds `Projects/mysite` and
-misses `Projects/clients/mysite`, so add a second line for anything nested.
+That glob looks one level down, so it finds `Projects/mysite` and misses
+`Projects/clients/mysite`. Add a line for anything nested.
 
-Run it once to see what it does:
+Run it once. It prints what it found and where it wrote it, or says there is
+nothing new:
 
 ```
 bash since-your-last-publish.sh
 ```
 
-It prints what it found and where it wrote it, or tells you there is nothing new.
-
 ## Run it every night
 
 ```
-bash schedule-it.sh
+bash schedule-it.sh              schedule it for 8pm
+bash schedule-it.sh 7            or any hour you like
+bash schedule-it.sh --test       fire it once, right now
+bash schedule-it.sh --off        remove the schedule
 ```
 
-That writes the launchd job, checks it, loads it, and tells you it loaded. It
-takes an hour if you want one other than eight: `bash schedule-it.sh 7`.
-
-```
-bash schedule-it.sh --test    fire it once, right now
-bash schedule-it.sh --off     remove the schedule
-```
-
-Whatever the job prints goes to `~/Library/Logs/com.toolbox.writeup-nudge.log`,
+It writes the launchd job, checks it, loads it, and tells you it loaded.
+Whatever the job prints lands in `~/Library/Logs/com.toolbox.writeup-nudge.log`,
 so `--test` gives you something to read rather than a guess.
 
 ## The MARKER setting
@@ -60,49 +54,44 @@ window. The next night reports nothing while a full day of real work sits
 unrecorded. The job runs, the log says all clear, and you believe it.
 
 MARKER lets you say what a real publish looks like. Give it a snippet that
-appears once per entry in your published file, and a commit only counts as a
-watermark if it increased how many times that snippet appears:
+appears once per entry in your published file. A commit then counts as a
+watermark only if it increased how many times that snippet appears:
 
 ```
 MARKER_FILE="index.html"
 MARKER='<div class="entry">'
 ```
 
-Tested on a repo with an entry published on the 20th, work done on the 22nd and
-the 25th, and a typo fix on the 26th. Without MARKER the script found nothing.
-With MARKER it found both working days.
-
-Leave MARKER empty for the simple behaviour.
+Tested on a repo with an entry published on the 20th, work on the 22nd and the
+25th, and a typo fix on the 26th. Without MARKER it found nothing. With MARKER it
+found both working days. Leave MARKER empty for the simple behaviour.
 
 ## What it will not do
 
 - **It never touches your published file and it never pushes.** It writes a list
   and stops.
-- **It creates one folder,** `_drafts` inside your publish repo, for the lists
-  and the run log. It puts a `.gitignore` in there on the first run so the folder
-  stays out of git and off your site.
-- **It only sees git.** Work outside a repo is invisible to it. Work you have not
-  committed shows up in the list, without counting toward it, and only on the
-  days there are new commits to report.
+- **It creates one folder,** `_drafts` inside your publish repo, and puts a
+  `.gitignore` in there on the first run so your notes stay off your site.
+- **It only sees git.** Uncommitted work shows up in the list without counting
+  toward it, on the days there are new commits to report.
 - **It lists twelve commits per repo,** then says how many more there were. The
   count in the heading is always the true one.
 - **Your Mac has to be awake at the scheduled time.** launchd runs a job it
-  missed to sleep once the machine wakes. Nothing is lost either way, because the
-  window is measured from your last publish and stays open.
+  missed to sleep once the machine wakes, and the window stays open either way.
 - **The notification depends on your settings.** The list and the log are always
-  written; whether a banner appears is between you and Notification Centre.
+  written. Whether a banner appears is between you and Notification Centre.
 
 ## If it goes quiet and you think it should not have
 
-Every run writes one line to the log, whatever happens. Read it:
+Every run writes one line to the log. Read it, using your own `PUBLISH_REPO`
+path:
 
 ```
 cat ~/Desktop/build-log/_drafts/run.log
 ```
 
-Use your own `PUBLISH_REPO` path there. A misconfigured MARKER, a MARKER_FILE
-that is not in the repo, and a watch list that matches no repo each say so by
-name, so silence in the log means a quiet week and nothing else.
+A misconfigured MARKER, a MARKER_FILE that is not in the repo, and a watch list
+matching no repo each say so by name. Silence there means a quiet week.
 
 ## Undo
 
