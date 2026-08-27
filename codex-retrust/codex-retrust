@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Re-trust Codex hooks after editing ~/.codex/hooks.json.
+
+Codex skips untrusted hooks SILENTLY: trust is a hash of each hook definition
+stored in ~/.codex/config.toml under [hooks.state."<key>"], and any edit to
+hooks.json changes the hash and disables the hook with no error anywhere.
+This asks Codex itself (app-server RPC, the same door the TUI uses) for every
+hook's current hash and writes trust back through config/batchWrite.
+
+Usage: codex-retrust          # trust all currently-defined hooks
+       codex-retrust --check  # report trust status only, change nothing
+"""
+import json, subprocess, sys, time
+
+CHECK = "--check" in sys.argv
+
+def rpc(proc, id_, method, params):
+    proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": id_, "method": method, "params": params}) + "\n")
+    proc.stdin.flush()
+
+def wait(proc, id_, timeout=20):
+    t = time.time()
+    while time.time() - t < timeout:
+        line = proc.stdout.readline()
+        if not line:
+            break
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if d.get("id") == id_:
+            return d
+    return None
+
+p = subprocess.Popen(["codex", "app-server"], stdin=subprocess.PIPE,
+                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+try:
+    rpc(p, 1, "initialize", {"clientInfo": {"name": "codex-retrust", "title": "codex-retrust", "version": "1.0"}})
+    rpc(p, 2, "hooks/list", {})
+    resp = wait(p, 2)
+    if not resp or "result" not in resp:
+        sys.exit("hooks/list failed: %s" % (resp,))
+    hooks = [h for block in resp["result"]["data"] for h in block.get("hooks", [])]
+    if not hooks:
+        sys.exit("no hooks defined")
+    stale = [h for h in hooks if h.get("trustStatus") != "trusted"]
+    for h in hooks:
+        print("%-9s %s" % (h.get("trustStatus"), h["key"]))
+    if CHECK:
+        sys.exit(0 if not stale else 1)
+    if not stale:
+        print("nothing to do, all trusted")
+        sys.exit(0)
+    writes = []
+    for h in stale:
+        k = h["key"]
+        writes.append({"keyPath": 'hooks.state."%s".enabled' % k, "value": True, "mergeStrategy": "replace"})
+        writes.append({"keyPath": 'hooks.state."%s".trusted_hash' % k, "value": h["currentHash"], "mergeStrategy": "replace"})
+    rpc(p, 3, "config/batchWrite", {"edits": writes})
+    resp = wait(p, 3)
+    if not resp or "error" in resp:
+        sys.exit("config/batchWrite failed: %s" % (resp,))
+    rpc(p, 4, "hooks/list", {})
+    resp = wait(p, 4)
+    after = [h for block in resp["result"]["data"] for h in block.get("hooks", [])]
+    bad = [h for h in after if h.get("trustStatus") != "trusted"]
+    if bad:
+        sys.exit("still untrusted after write: %s" % [h["key"] for h in bad])
+    print("re-trusted %d hook(s), all trusted" % len(stale))
+finally:
+    p.kill()

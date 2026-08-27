@@ -11,6 +11,9 @@ Open a folder. Read its README. Copy the block, paste it into your terminal. Eve
 ## The tips
 
 - [yolo-mode](yolo-mode/): start Claude Code with one four-letter word instead of a flag nobody remembers.
+- [team-access-tunnel](team-access-tunnel/): let one teammate use an app that never leaves your machine, with their own login and no server to run.
+- [nextjs-dev-origin-hydration](nextjs-dev-origin-hydration/): the Next.js dev page that returns 200, paints, and is dead. Why it happens and how to catch it.
+- [codex-retrust](codex-retrust/): Codex turns off your hooks silently after any edit. One command puts them back.
 
 ## A note on safety
 

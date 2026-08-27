@@ -10,9 +10,20 @@ claude --dangerously-skip-permissions
 
 This tip teaches your terminal a four-letter word for it.
 
-**You need:** a Mac with the standard zsh shell, and Claude Code installed.
+**You need:** a Mac or Linux machine running zsh or bash, and Claude Code installed.
 
-**Set it up.** Run this once:
+**Set it up.** Two ways, pick one.
+
+The script, if you want it to check and back up your shell config first:
+
+```
+sh setup-yolo.sh
+```
+
+It works out whether you use zsh or bash, backs up your config, and stops
+without changing anything if you already have a `yolo` alias. Safe to run twice.
+
+Or the one line, if you would rather just do it:
 
 ```
 echo "alias yolo='claude --dangerously-skip-permissions'" >> ~/.zshrc

@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Giving your team access to an app that never leaves your machine</title>
+<style>
+:root{--bg:#fbfaf8;--fg:#1f1d1a;--muted:#6b665f;--line:#e6e1d8;--accent:#0d4d56;--soft:#f2efea;--warn:#8a4b08;--warnbg:#fdf3e7}
+@media(prefers-color-scheme:dark){:root{--bg:#14161a;--fg:#e9e6e1;--muted:#9d978e;--line:#2b2f36;--accent:#5fd3c4;--soft:#1c2027;--warn:#e0b062;--warnbg:#2a2118}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--fg);padding:clamp(1.1rem,4vw,3.5rem);
+ font:18px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+main{max-width:38em;margin:0 auto}
+h1{font-size:clamp(1.6rem,5vw,2.2rem);line-height:1.18;letter-spacing:-.02em;margin-bottom:.35em}
+.lede{color:var(--muted);font-size:1.05rem;margin-bottom:2.4rem}
+h2{font-size:1.15rem;margin:2.6rem 0 .6rem;color:var(--accent)}
+h3{font-size:1rem;margin:1.6rem 0 .3rem;font-weight:650}
+p{margin:0 0 1.05em}
+ul,ol{margin:0 0 1.1em;padding-left:1.3em}
+li{margin:.45em 0}
+strong{font-weight:650}
+.box{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:clamp(1rem,2.5vw,1.5rem);margin:1.4rem 0}
+.box.warn{background:var(--warnbg);border-color:var(--warn)}
+.box h3{margin-top:0}
+.steps{counter-reset:s;list-style:none;padding-left:0}
+.steps li{counter-increment:s;padding-left:2.4rem;position:relative;margin:1.1em 0}
+.steps li::before{content:counter(s);position:absolute;left:0;top:.1em;width:1.7rem;height:1.7rem;
+ border-radius:50%;background:var(--accent);color:#fff;font:600 .85rem/1.7rem ui-monospace,Menlo,monospace;text-align:center}
+.sig{color:var(--muted);font-size:.9rem;margin-top:3rem;border-top:1px solid var(--line);padding-top:1.1rem}
+</style>
+</head>
+<body>
+<main>
+
+<h1>Giving your team access to an app that never leaves your machine</h1>
+<p class="lede">A shape that has been running my own team access for a while. Each person signs in
+as themselves, sees only their part, and the app stays on my computer the whole time. This is the
+pattern rather than a recipe, so you can decide whether it fits before anyone spends a day on it.</p>
+
+<h2>The problem it solves</h2>
+
+<p>You build something useful on your own machine. Then someone on your team needs to use it, and
+every obvious option costs you something you did not want to spend.</p>
+
+<ul>
+<li>Put it on a server and you now run a server, with the data somewhere other than where you put it.</li>
+<li>Share your login and you have handed one person everything, with no way to give them less.</li>
+<li>Give them a copy and you have two versions from that afternoon onward.</li>
+<li>Screen share it and you are the bottleneck for every task.</li>
+</ul>
+
+<p>What you want is narrower than any of those. One person, signing in as themselves, able
+to reach one part of one thing, with you able to change your mind later.</p>
+
+<h2>The shape</h2>
+
+<ol class="steps">
+<li><strong>A tunnel out of your machine.</strong> An outbound connection from your computer to an
+edge network, which then answers requests on your behalf. Nothing is hosted anywhere and no port on
+your machine is opened to the internet. The connection is made from the inside out.</li>
+
+<li><strong>A subdomain on a domain you own.</strong> One per brand or per tool, so each thing has
+its own front door and a real address rather than a long random link. You own the domain, so you
+own every address on it.</li>
+
+<li><strong>A login per person at that front door.</strong> Each person gets their own, tied to
+their own email. Nobody shares an account, so nobody inherits anyone else's reach and you can see
+who opened what.</li>
+
+<li><strong>Scoped to the part they need.</strong> Each person's access points at one area rather
+than the whole thing, so the marketing person reaches the marketing surface and never the rest.</li>
+
+<li><strong>You hold the admin.</strong> Add a person, change what they can reach, or remove them,
+and it takes effect at the door. Nothing has to be reinstalled and nobody has to be asked.</li>
+</ol>
+
+<h2>What it gives you</h2>
+
+<ul>
+<li><strong>The app stays yours.</strong> It runs where you built it, on your hardware, and the
+files never move.</li>
+<li><strong>Access is a decision you keep making.</strong> Granting it is not a one-way door,
+because taking it back is a change at the front rather than a rebuild.</li>
+<li><strong>One version.</strong> Everyone is looking at the same running thing, so there is no
+drift and no reconciling.</li>
+<li><strong>It does not care what they use.</strong> A browser and a login is the whole
+requirement, on whatever computer they already have.</li>
+</ul>
+
+<div class="box warn">
+<h3>What it does not do, said plainly</h3>
+<ul>
+<li><strong>Your machine has to be awake.</strong> If it sleeps, the app is down for everyone. That
+is the real cost of the pattern and it is the first thing to weigh.</li>
+<li><strong>It is one computer.</strong> A single point of failure with your name on it. Fine for a
+small team and a tool you own, wrong for anything a business depends on hourly.</li>
+<li><strong>The door is not the room.</strong> Access control decides who gets in. Once someone is
+in a surface, they have that surface, so scoping is the part you rely on.</li>
+<li><strong>It is not a backup.</strong> Nothing about this protects the work. That is a separate
+job and it still needs doing.</li>
+<li><strong>Someone has to set it up once.</strong> It is an afternoon the first time and minutes
+per person after that.</li>
+</ul>
+</div>
+
+<h2>When it is worth it, and when it is not</h2>
+
+<p>Worth it when you have built something on your own machine that more than one person needs, when
+you want to hand over a part rather than the whole, and when the data is happier where it is.</p>
+
+<p>Not worth it when one person is the only user, when the thing is small enough to hand over as a
+copy, or when it has to be up while you sleep. If you are not sure yet whether you need it, you do
+not, and it will still be here when you do. Nothing about setting this up early makes it cheaper.</p>
+
+<p class="sig">By Nicola Harvey. Written from a setup I run, so the limits above are the ones I have
+found rather than the ones a vendor lists.</p>
+
+</main>
+</body>
+</html>
