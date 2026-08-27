@@ -14,7 +14,7 @@ Open a folder. Read its README. Copy the block, paste it into your terminal. Eve
 - [team-access-tunnel](team-access-tunnel/): let one teammate use an app that never leaves your machine, with their own login and no server to run.
 - [nextjs-dev-origin-hydration](nextjs-dev-origin-hydration/): the Next.js dev page that returns 200, paints, and is dead. Why it happens and how to catch it.
 - [codex-retrust](codex-retrust/): Codex turns off your hooks silently after any edit. One command puts them back.
-- [since-your-last-publish](since-your-last-publish/): a nightly nudge that counts from the last time you published, so a quiet fortnight still hands you the whole fortnight.
+- [since-your-last-publish](since-your-last-publish/): a nightly check that counts from the last time you published, so a quiet fortnight still hands you the whole fortnight.
 
 ## A note on safety
 

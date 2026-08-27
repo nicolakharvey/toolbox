@@ -1,127 +1,116 @@
-# The nudge that counts from your last publish, not from last night
+# since-your-last-publish
 
-Most reminders run on a clock. Every night at eight they look at what you did
-that day, tell you about it, and forget. Miss three nights and those three days
-are gone. The reminder was working the whole time and you still lost the work.
+A nightly check that shows you the work you have done and not written up yet.
 
-This one uses a different clock. It counts from the last time you PUBLISHED. Go
-quiet for a fortnight and night fifteen hands you the whole fortnight.
+Most reminders run on a clock. Every night they look at that day, tell you about
+it, and forget. Miss three nights and those three days are gone.
 
-**What you get.** A quiet nightly check that says: here is everything you have
-built since you last wrote anything up. It stays silent on the nights there is
-nothing to say, so the notification still means something when it comes.
+This one counts from the last time you published. Go quiet for a fortnight and
+night fifteen hands you the whole fortnight.
 
-**You need:** a Mac, git, and python3, both already on your Mac. Your work needs
-to be in git repos. Run it with `bash`, as shown below, rather than `sh`. This is for anyone keeping a public
-ledger, a changelog, a blog, a portfolio, a newsletter, or any record that runs
-behind the work.
+**You need:** a Mac, plus `git` and `python3`. Both ship with the Command Line
+Tools, and if you have never installed those, the first run pops a dialog that
+does it for you. Your work needs to be in git repos.
+
+**Who it suits.** Anyone keeping a record that runs behind the work: a
+changelog, a blog, a portfolio, a build ledger, a newsletter.
 
 ## Set it up
 
-Open `since-your-last-publish.sh` and edit the CONFIG block at the top. Six
-lines, each one explained in the file. The two that matter:
+Open `since-your-last-publish.sh` and edit the CONFIG block at the top. Every
+line is explained in the file. The two that matter:
 
 ```
 PUBLISH_REPO="$HOME/Desktop/build-log"     # the repo you publish FROM
 WATCH_DIRS=( "$HOME"/Projects/*/ )         # where your work lives
 ```
 
-Then run it by hand once to see what it does:
+The glob looks one level down. `$HOME/Projects/*/` finds `Projects/mysite` and
+misses `Projects/clients/mysite`, so add a second line for anything nested.
+
+Run it once to see what it does:
 
 ```
 bash since-your-last-publish.sh
 ```
 
-It writes a candidates file and tells you where. Nothing is sent anywhere and
-nothing is changed in any of your repos.
+It prints what it found and where it wrote it, or tells you there is nothing new.
 
 ## Run it every night
 
-Save this as `~/Library/LaunchAgents/com.you.writeup-nudge.plist`, with your own
-username in place of YOURNAME and the real path to the script:
-
 ```
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
-  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>com.you.writeup-nudge</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>/bin/bash</string>
-    <string>/Users/YOURNAME/path/to/since-your-last-publish.sh</string>
-  </array>
-  <key>StartCalendarInterval</key>
-  <dict><key>Hour</key><integer>20</integer><key>Minute</key><integer>0</integer></dict>
-</dict>
-</plist>
+bash schedule-it.sh
 ```
 
-Load it:
+That writes the launchd job, checks it, loads it, and tells you it loaded. It
+takes an hour if you want one other than eight: `bash schedule-it.sh 7`.
 
 ```
-launchctl load ~/Library/LaunchAgents/com.you.writeup-nudge.plist
+bash schedule-it.sh --test    fire it once, right now
+bash schedule-it.sh --off     remove the schedule
 ```
 
-## Steal this bit even if you never run the script
+Whatever the job prints goes to `~/Library/Logs/com.toolbox.writeup-nudge.log`,
+so `--test` gives you something to read rather than a guess.
 
-A second trap sits under the first one, and the MARKER setting in the config is
-the answer to it.
+## The MARKER setting
 
-Make the watermark your last commit and a typo fix pushed at midnight resets
-your window. The next night looks only at the hours since that typo fix and
-reports nothing, while a full day of real work sits there unrecorded. The job
-runs, the log says all clear, and you believe it.
+Make your watermark "my last commit" and a typo fix pushed at midnight resets the
+window. The next night reports nothing while a full day of real work sits
+unrecorded. The job runs, the log says all clear, and you believe it.
 
 MARKER lets you say what a real publish looks like. Give it a snippet that
-appears once per entry in your published file, and the script only accepts a
-commit as a watermark if it INCREASED the count:
+appears once per entry in your published file, and a commit only counts as a
+watermark if it increased how many times that snippet appears:
 
 ```
 MARKER_FILE="index.html"
 MARKER='<div class="entry">'
 ```
 
-On a test with two entries published, then a typo fix six days later, the plain
-version found nothing and went silent. The MARKER version found both days of
-work sitting between them. Same repo, same night, opposite answers.
+Tested on a repo with an entry published on the 20th, work done on the 22nd and
+the 25th, and a typo fix on the 26th. Without MARKER the script found nothing.
+With MARKER it found both working days.
 
-Leave MARKER empty if you want the simple behaviour.
+Leave MARKER empty for the simple behaviour.
 
 ## What it will not do
 
 - **It never touches your published file and it never pushes.** It writes a list
-  and stops. What earns a write-up stays your call.
-- **It only sees git.** Work outside a repo is invisible to it. Work you have
-  not committed gets listed and stays out of the count, so a folder that has sat
-  messy for a month cannot set off a notification by itself.
-- **Your Mac has to be awake at the scheduled time.** A machine that was asleep
-  or off at eight runs the job late rather than on time. Nothing is lost either
-  way, because the window is measured from your last publish and stays open.
-- **It caps each repo at twelve commits** in the list, to keep the file readable
-  after a long gap. The count in the heading is the real number.
+  and stops.
+- **It creates one folder,** `_drafts` inside your publish repo, for the lists
+  and the run log. It puts a `.gitignore` in there on the first run so the folder
+  stays out of git and off your site.
+- **It only sees git.** Work outside a repo is invisible to it. Work you have not
+  committed shows up in the list, without counting toward it, and only on the
+  days there are new commits to report.
+- **It lists twelve commits per repo,** then says how many more there were. The
+  count in the heading is always the true one.
+- **Your Mac has to be awake at the scheduled time.** launchd runs a job it
+  missed to sleep once the machine wakes. Nothing is lost either way, because the
+  window is measured from your last publish and stays open.
+- **The notification depends on your settings.** The list and the log are always
+  written; whether a banner appears is between you and Notification Centre.
 
 ## If it goes quiet and you think it should not have
 
-Read the log first. It writes one line every run, whatever happens:
+Every run writes one line to the log, whatever happens. Read it:
 
 ```
-cat "$PUBLISH_REPO/_drafts/run.log"
+cat ~/Desktop/build-log/_drafts/run.log
 ```
 
-A misconfigured MARKER used to look like a quiet week. It now says which of the
-two it is, by name.
+Use your own `PUBLISH_REPO` path there. A misconfigured MARKER, a MARKER_FILE
+that is not in the repo, and a watch list that matches no repo each say so by
+name, so silence in the log means a quiet week and nothing else.
 
 ## Undo
 
 ```
-launchctl unload ~/Library/LaunchAgents/com.you.writeup-nudge.plist
-rm ~/Library/LaunchAgents/com.you.writeup-nudge.plist
+bash schedule-it.sh --off
 ```
 
-Then delete the `_drafts` folder if you want the lists gone. Nothing else on
-your machine was changed.
+Then delete the `_drafts` folder if you want the lists gone.
 
 ---
 

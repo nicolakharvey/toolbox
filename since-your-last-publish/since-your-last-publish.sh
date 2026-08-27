@@ -38,7 +38,10 @@ WATCH_DIRS=(
 MARKER_FILE="index.html"
 MARKER='<div class="entry">'
 
-# What the notification says. Leave NOTIFY empty for no notification.
+# How many commits to list per repo. The heading always shows the real count.
+LIST_CAP=12
+
+# Set to yes for a Mac notification when there is something to report.
 NOTIFY="yes"
 
 # ------------------------------------------------------------ END CONFIG ----
@@ -52,6 +55,12 @@ if [ ! -d "$PUBLISH_REPO/.git" ]; then
 fi
 
 mkdir -p "$OUT_DIR" || exit 1
+
+# OUT_DIR usually sits inside the repo you publish from, so an untracked folder of
+# your own draft notes would show up in `git status` and could be committed to a
+# public site by a stray `git add -A`. This keeps it out of git entirely.
+[ -f "$OUT_DIR/.gitignore" ] || printf '*\n' > "$OUT_DIR/.gitignore"
+
 LOG="$OUT_DIR/run.log"
 FILE="$OUT_DIR/candidates-$DAY.md"
 TMP=$(mktemp) || exit 1
@@ -105,17 +114,34 @@ if [ -z "${SINCE:-}" ]; then
   exit 0
 fi
 
-# Committed work, per repo.
+# Committed work, per repo. The list is capped so the file stays readable after a
+# long gap. The COUNT is taken before the cap, so the heading is the real number.
 FOUND=0
+REPOS=0
 for d in "${WATCH_DIRS[@]}"; do
   [ -d "$d/.git" ] || continue
-  log=$(git -C "$d" log --since="$SINCE" --pretty=format:"  %ad  %s" --date=short 2>/dev/null | head -12)
-  [ -z "$log" ] && continue
-  n=$(printf '%s\n' "$log" | wc -l | tr -d ' ')
+  REPOS=$((REPOS + 1))
+  all=$(git -C "$d" log --since="$SINCE" --pretty=format:"  %ad  %s" --date=short 2>/dev/null)
+  [ -z "$all" ] && continue
+  n=$(printf '%s\n' "$all" | wc -l | tr -d ' ')
   FOUND=$((FOUND + n))
   [ "$n" -eq 1 ] && word="commit" || word="commits"
-  { echo "## $(basename "$d") ($n $word)"; printf '%s\n\n' "$log"; } >> "$TMP"
+  shown=$(printf '%s\n' "$all" | head -"$LIST_CAP")
+  { echo "## $(basename "$d") ($n $word)"
+    printf '%s\n' "$shown"
+    [ "$n" -gt "$LIST_CAP" ] && echo "  ...and $((n - LIST_CAP)) more, not listed"
+    echo
+  } >> "$TMP"
 done
+
+# A watch list that matches no repo at all looks the same as a quiet week, and
+# would stay quiet forever. Say so.
+if [ "$REPOS" -eq 0 ]; then
+  msg="none of your WATCH_DIRS is a git repo. Check the CONFIG block: the glob only looks one level down, so \$HOME/Projects/*/ misses \$HOME/Projects/clients/thing."
+  echo "[$DAY] $msg" >> "$LOG"
+  echo "$msg" >&2
+  exit 0
+fi
 
 # Work you have not committed is still work, and it is the easiest kind to lose.
 # Listed, but never counted, so a folder that has sat dirty for a month cannot
@@ -131,6 +157,7 @@ done
 
 if [ "$FOUND" -eq 0 ]; then
   echo "[$DAY] nothing since the last publish ($SINCE). Silent." >> "$LOG"
+  echo "Nothing new since your last publish ($SINCE). No file written, no notification."
   exit 0
 fi
 
@@ -146,8 +173,10 @@ fi
 
 [ "$FOUND" -eq 1 ] && total_word="commit" || total_word="commits"
 echo "[$DAY] $FOUND $total_word since the last publish ($SINCE) -> $FILE" >> "$LOG"
+echo "$FOUND $total_word since your last publish. Written to:"
+echo "  $FILE"
 
-if [ -n "$NOTIFY" ] && command -v osascript >/dev/null 2>&1; then
+if [ "$NOTIFY" = "yes" ] && command -v osascript >/dev/null 2>&1; then
   [ "$FOUND" -eq 1 ] && verb="has" || verb="have"
-  osascript -e "display notification \"$FOUND $total_word $verb no write-up yet since your last publish.\" with title \"Time to write it up\" sound name \"Basso\"" 2>/dev/null
+  osascript -e "display notification \"$FOUND $total_word $verb no write-up yet since your last publish.\" with title \"Time to write it up\" sound name \"Submarine\"" >/dev/null 2>&1
 fi
