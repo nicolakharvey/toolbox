@@ -32,19 +32,23 @@ case "${1:-}" in
       echo "Not scheduled yet. Run: bash schedule-it.sh" >&2
       exit 1
     fi
+    : > "$OUTLOG"
     launchctl start "$LABEL"
-    echo "Started it. Give it a second, then read what happened:"
+    echo "Started it. launchd will not start the same job twice inside ten seconds,"
+    echo "so wait ten before running --test again. Then read what happened:"
     echo "  cat \"$OUTLOG\""
     exit 0
     ;;
 esac
 
-HOUR="${1:-20}"
-case "$HOUR" in
-  ''|*[!0-9]*) echo "Hour must be a number from 0 to 23. You gave: $HOUR" >&2; exit 1 ;;
+HOUR_IN="${1:-20}"
+case "$HOUR_IN" in
+  ''|*[!0-9]*) echo "Hour must be a number from 0 to 23. You gave: $HOUR_IN" >&2; exit 1 ;;
 esac
+# Strip leading zeros. Without this, 08 and 09 are read as octal and blow up.
+HOUR=$((10#$HOUR_IN))
 if [ "$HOUR" -gt 23 ]; then
-  echo "Hour must be a number from 0 to 23. You gave: $HOUR" >&2
+  echo "Hour must be a number from 0 to 23. You gave: $HOUR_IN" >&2
   exit 1
 fi
 
@@ -55,6 +59,11 @@ if [ ! -f "$SCRIPT" ]; then
 fi
 
 mkdir -p "$AGENTS" "$LOGDIR" || exit 1
+
+# Any of & < > in a folder name would otherwise produce malformed XML.
+xmlsafe() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+SCRIPT_X=$(xmlsafe "$SCRIPT")
+OUTLOG_X=$(xmlsafe "$OUTLOG")
 
 # Replace any existing job rather than stacking a second one.
 launchctl unload "$PLIST" 2>/dev/null
@@ -68,22 +77,23 @@ cat > "$PLIST" <<PLISTEOF
   <key>ProgramArguments</key>
   <array>
     <string>/bin/bash</string>
-    <string>$SCRIPT</string>
+    <string>$SCRIPT_X</string>
   </array>
   <key>StartCalendarInterval</key>
   <dict>
     <key>Hour</key><integer>$HOUR</integer>
     <key>Minute</key><integer>0</integer>
   </dict>
-  <key>StandardOutPath</key><string>$OUTLOG</string>
-  <key>StandardErrorPath</key><string>$OUTLOG</string>
+  <key>StandardOutPath</key><string>$OUTLOG_X</string>
+  <key>StandardErrorPath</key><string>$OUTLOG_X</string>
 </dict>
 </plist>
 PLISTEOF
 
 if ! plutil -lint "$PLIST" >/dev/null 2>&1; then
-  echo "The job file came out malformed, which should not happen. Not loading it." >&2
-  echo "  $PLIST" >&2
+  echo "The job file came out malformed, so it has been removed rather than loaded." >&2
+  echo "Most likely something in this path needs escaping: $SCRIPT" >&2
+  rm -f "$PLIST"
   exit 1
 fi
 

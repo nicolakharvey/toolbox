@@ -20,8 +20,10 @@ set -uo pipefail
 # The repo you publish FROM. Its commit history is your watermark.
 PUBLISH_REPO="$HOME/Desktop/build-log"
 
-# Where the candidate lists get written, and the run log with them.
-OUT_DIR="$PUBLISH_REPO/_drafts"
+# Where the candidate lists get written, and the run log with them. Deliberately
+# NOT _drafts: that name is reserved by Jekyll and other site builders, and this
+# folder gets a .gitignore, which would hide your real drafts from git.
+OUT_DIR="$PUBLISH_REPO/_writeup-nudge"
 
 # The folders to look in for work. One glob per line, any depth you like.
 # A folder is only looked at if it is a git repo.
@@ -48,18 +50,35 @@ NOTIFY="yes"
 
 DAY=$(date +%Y-%m-%d)
 
-if [ ! -d "$PUBLISH_REPO/.git" ]; then
+# A reader who DELETES a config line rather than emptying it would otherwise get a
+# raw "unbound variable" from bash. Fill in what is missing and carry on.
+PUBLISH_REPO="${PUBLISH_REPO:-}"
+OUT_DIR="${OUT_DIR:-$PUBLISH_REPO/_writeup-nudge}"
+MARKER_FILE="${MARKER_FILE:-}"
+MARKER="${MARKER:-}"
+LIST_CAP="${LIST_CAP:-12}"
+NOTIFY="${NOTIFY:-}"
+if [ "${#WATCH_DIRS[@]}" -eq 0 ] 2>/dev/null; then WATCH_DIRS=(); fi
+
+if ! git -C "$PUBLISH_REPO" rev-parse --git-dir >/dev/null 2>&1; then
   echo "PUBLISH_REPO is not a git repo: $PUBLISH_REPO" >&2
   echo "Edit the CONFIG block at the top of this script." >&2
   exit 1
 fi
 
+# Note whether the folder already existed BEFORE creating it. A .gitignore holding
+# `*` is written only into a folder this script made, never into one that was
+# already there, because that folder may be someone's real work.
+OUT_DIR_EXISTED=no
+[ -d "$OUT_DIR" ] && OUT_DIR_EXISTED=yes
 mkdir -p "$OUT_DIR" || exit 1
 
 # OUT_DIR usually sits inside the repo you publish from, so an untracked folder of
-# your own draft notes would show up in `git status` and could be committed to a
-# public site by a stray `git add -A`. This keeps it out of git entirely.
-[ -f "$OUT_DIR/.gitignore" ] || printf '*\n' > "$OUT_DIR/.gitignore"
+# your own notes would show in `git status` and could reach a public site through a
+# stray `git add -A`. Keep it out of git, but only when the folder is ours.
+if [ "$OUT_DIR_EXISTED" = "no" ] && [ ! -e "$OUT_DIR/.gitignore" ]; then
+  printf '*\n' > "$OUT_DIR/.gitignore"
+fi
 
 LOG="$OUT_DIR/run.log"
 FILE="$OUT_DIR/candidates-$DAY.md"
@@ -67,33 +86,61 @@ TMP=$(mktemp) || exit 1
 trap 'rm -f "$TMP"' EXIT
 
 # Find the watermark.
+if [ -n "$MARKER" ] && ! command -v python3 >/dev/null 2>&1; then
+  msg="MARKER is set but python3 is not available, so the watermark cannot be worked out. Install the Command Line Tools, or clear MARKER to use your last commit instead."
+  echo "[$DAY] $msg" >> "$LOG"
+  echo "$msg" >&2
+  exit 1
+fi
+
 if [ -z "$MARKER" ]; then
   SINCE=$(git -C "$PUBLISH_REPO" log -1 --format=%cI 2>/dev/null)
 else
-  SINCE=$(MARKER_FILE="$MARKER_FILE" MARKER="$MARKER" python3 - "$PUBLISH_REPO" <<'WATERMARK'
+  PYERR=$(mktemp) || exit 1
+  trap 'rm -f "$TMP" "$PYERR"' EXIT
+  SINCE=$(MARKER_FILE="$MARKER_FILE" MARKER="$MARKER" python3 - "$PUBLISH_REPO" 2>"$PYERR" <<'WATERMARK'
 import os, subprocess, sys
 repo = sys.argv[1]
 target = os.environ["MARKER_FILE"]
 marker = os.environ["MARKER"]
 
-def sh(*a):
-    return subprocess.run(a, capture_output=True, text=True, cwd=repo).stdout
+# Walk the file's history newest first and find the first commit that ADDED
+# entries, judged by that commit's own diff rather than by the state of the file
+# either side of it. Reading the file at each revision breaks across a rename,
+# because the old name holds the content and the new name did not exist yet.
+out = subprocess.run(
+    ["git", "log", "--follow", "-p", "--unified=0", "--format=%x00%H %cI", "--", target],
+    capture_output=True, text=True, cwd=repo,
+).stdout
 
-def count(rev):
-    out = sh("git", "show", "%s:%s" % (rev, target))
-    return out.count(marker) if out else 0
-
-for line in sh("git", "log", "--format=%H %cI", "--", target).strip().splitlines():
-    parts = line.split()
-    if len(parts) != 2:
+when = None
+net = 0
+for line in out.splitlines():
+    if line.startswith("\x00"):
+        if when and net > 0:
+            print(when)
+            break
+        parts = line[1:].split()
+        when = parts[1] if len(parts) == 2 else None
+        net = 0
+    elif line.startswith("+++") or line.startswith("---"):
         continue
-    h, when = parts
-    parent = sh("git", "rev-parse", "%s^" % h).strip()
-    if count(h) > (count(parent) if parent else 0):
+    elif line.startswith("+"):
+        net += line.count(marker)
+    elif line.startswith("-"):
+        net -= line.count(marker)
+else:
+    if when and net > 0:
         print(when)
-        break
 WATERMARK
 )
+  PYRC=$?
+  if [ "$PYRC" -ne 0 ]; then
+    msg="python3 failed while working out the watermark (exit $PYRC). This is not a MARKER problem. What it said: $(tr '\n' ' ' < "$PYERR" | cut -c1-200)"
+    echo "[$DAY] $msg" >> "$LOG"
+    echo "$msg" >&2
+    exit 1
+  fi
 fi
 
 if [ -z "${SINCE:-}" ]; then
@@ -118,10 +165,24 @@ fi
 # long gap. The COUNT is taken before the cap, so the heading is the real number.
 FOUND=0
 REPOS=0
+SEEN=""
 for d in "${WATCH_DIRS[@]}"; do
-  [ -d "$d/.git" ] || continue
+  git -C "$d" rev-parse --git-dir >/dev/null 2>&1 || continue
+
+  # A git worktree shares its parent's object database, so --all in both would
+  # list the same commits twice and double the count. Identify each repo by the
+  # store it reads, and take only the first folder that points at a given one.
+  key=$(cd "$d" && cd "$(git rev-parse --git-common-dir)" 2>/dev/null && pwd -P)
+  case "$SEEN" in
+    *"|$key|"*) continue ;;
+  esac
+  SEEN="$SEEN|$key|"
+
   REPOS=$((REPOS + 1))
-  all=$(git -C "$d" log --since="$SINCE" --pretty=format:"  %ad  %s" --date=short 2>/dev/null)
+  # --all, or work committed on a branch you are not standing on is invisible and
+  # the script goes quiet about it. --since filters on committer date, so %cd is the
+  # date that matches the window; %ad would show an earlier date on a cherry-pick.
+  all=$(git -C "$d" log --all --since="$SINCE" --pretty=format:"  %cd  %s" --date=short 2>/dev/null)
   [ -z "$all" ] && continue
   n=$(printf '%s\n' "$all" | wc -l | tr -d ' ')
   FOUND=$((FOUND + n))
@@ -147,8 +208,16 @@ fi
 # Listed, but never counted, so a folder that has sat dirty for a month cannot
 # set off a notification on its own.
 UNCOMMITTED=""
+SEEN_U=""
 for d in "${WATCH_DIRS[@]}"; do
-  [ -d "$d/.git" ] || continue
+  git -C "$d" rev-parse --git-dir >/dev/null 2>&1 || continue
+  # A worktree has its own working files, so unlike the commit sweep above it is
+  # worth reporting separately. Only skip an exact repeat of the same folder.
+  keyu=$(cd "$d" && pwd -P)
+  case "$SEEN_U" in
+    *"|$keyu|"*) continue ;;
+  esac
+  SEEN_U="$SEEN_U|$keyu|"
   st=$(git -C "$d" status --porcelain 2>/dev/null | head -4)
   [ -n "$st" ] && UNCOMMITTED="${UNCOMMITTED}  $(basename "$d"):
 $(printf '%s' "$st" | sed 's/^/    /')

@@ -70,10 +70,14 @@ found both working days. Leave MARKER empty for the simple behaviour.
 
 - **It never touches your published file and it never pushes.** It writes a list
   and stops.
-- **It creates one folder,** `_drafts` inside your publish repo, and puts a
-  `.gitignore` in there on the first run so your notes stay off your site.
-- **It only sees git.** Uncommitted work shows up in the list without counting
-  toward it, on the days there are new commits to report.
+- **It creates one folder,** `_writeup-nudge` inside your publish repo, and puts
+  a `.gitignore` in there so your notes stay off your site. It only ever writes
+  that `.gitignore` into a folder it created itself, never into one already
+  there. The name avoids `_drafts` on purpose, because Jekyll and others reserve
+  it and your real drafts must not be hidden from git.
+- **It only sees git.** It reads every branch, not only the one you are standing
+  on. Uncommitted work shows up in the list without counting toward it, on the
+  days there are new commits to report.
 - **It lists twelve commits per repo,** then says how many more there were. The
   count in the heading is always the true one.
 - **Your Mac has to be awake at the scheduled time.** launchd runs a job it
@@ -83,15 +87,23 @@ found both working days. Leave MARKER empty for the simple behaviour.
 
 ## If it goes quiet and you think it should not have
 
-Every run writes one line to the log. Read it, using your own `PUBLISH_REPO`
-path:
+Once it can find your publish repo, every run writes a line to its own log. Read
+it, using your own `PUBLISH_REPO` path:
 
 ```
-cat ~/Desktop/build-log/_drafts/run.log
+cat ~/Desktop/build-log/_writeup-nudge/run.log
 ```
 
-A misconfigured MARKER, a MARKER_FILE that is not in the repo, and a watch list
-matching no repo each say so by name. Silence there means a quiet week.
+A misconfigured MARKER, a MARKER_FILE that is not in the repo, a watch list
+matching no repo, and a python3 that will not run each say so by name.
+
+If that file does not exist at all, the script stopped before it could make one.
+That happens when it cannot find `PUBLISH_REPO`. On a schedule, the error lands
+here instead:
+
+```
+cat ~/Library/Logs/com.toolbox.writeup-nudge.log
+```
 
 ## Undo
 
@@ -99,7 +111,7 @@ matching no repo each say so by name. Silence there means a quiet week.
 bash schedule-it.sh --off
 ```
 
-Then delete the `_drafts` folder if you want the lists gone.
+Then delete the `_writeup-nudge` folder if you want the lists gone.
 
 ---
 
