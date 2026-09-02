@@ -34,9 +34,26 @@ case "${1:-}" in
     fi
     : > "$OUTLOG"
     launchctl start "$LABEL"
-    echo "Started it. launchd will not start the same job twice inside ten seconds,"
-    echo "so wait ten before running --test again. Then read what happened:"
-    echo "  cat \"$OUTLOG\""
+    # launchctl start returns before the job has produced anything. Wait, then
+    # print what it said.
+    i=0
+    while [ "$i" -lt 15 ]; do
+      [ -s "$OUTLOG" ] && break
+      sleep 1
+      i=$((i + 1))
+    done
+    echo
+    if [ -s "$OUTLOG" ]; then
+      echo "It ran. This is what it said:"
+      echo
+      sed 's/^/  /' "$OUTLOG"
+    else
+      echo "It started but said nothing within 15 seconds. Look here:"
+      echo "  cat \"$OUTLOG\""
+    fi
+    echo
+    echo "launchd will not start the same job twice inside ten seconds, so wait ten"
+    echo "before running --test again."
     exit 0
     ;;
 esac

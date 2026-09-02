@@ -75,9 +75,10 @@ found both working days. Leave MARKER empty for the simple behaviour.
   that `.gitignore` into a folder it created itself, never into one already
   there. The name avoids `_drafts` on purpose, because Jekyll and others reserve
   it and your real drafts must not be hidden from git.
-- **It only sees git.** It reads every branch, not only the one you are standing
-  on. Uncommitted work shows up in the list without counting toward it, on the
-  days there are new commits to report.
+- **It only sees git.** It reads your local branches, not only the one you are
+  standing on. Stashes and anything fetched from someone else stay out of it.
+  Uncommitted work shows up in the list without counting toward it, on the days
+  there are new commits to report.
 - **It lists twelve commits per repo,** then says how many more there were. The
   count in the heading is always the true one.
 - **Your Mac has to be awake at the scheduled time.** launchd runs a job it
@@ -115,5 +116,6 @@ Then delete the `_writeup-nudge` folder if you want the lists gone.
 
 ---
 
-By Nicola Harvey. Written from the version I run nightly, so the traps above are
-ones I hit rather than ones I imagined.
+By Nicola Harvey. This is the shareable version of a job I run on my own machine
+every night. The traps above are ones that version hit, and this one has been
+through three rounds of review since, so the fixes are newer than the story.

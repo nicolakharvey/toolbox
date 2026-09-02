@@ -58,7 +58,20 @@ MARKER_FILE="${MARKER_FILE:-}"
 MARKER="${MARKER:-}"
 LIST_CAP="${LIST_CAP:-12}"
 NOTIFY="${NOTIFY:-}"
-if [ "${#WATCH_DIRS[@]}" -eq 0 ] 2>/dev/null; then WATCH_DIRS=(); fi
+# bash 3.2 (every stock Mac) treats an empty array as UNSET under set -u, so
+# "${WATCH_DIRS[@]}" alone raises "unbound variable" when a reader deletes the
+# config line. This idiom expands to nothing when unset and is safe on 3.2.
+WATCH_SAFE() { eval 'printf "%s\n" ${WATCH_DIRS[@]+"${WATCH_DIRS[@]}"}'; }
+
+# `command -v` is not enough: a Mac without the Command Line Tools carries a stub
+# git that exists and fails, and that failure used to surface as "PUBLISH_REPO is
+# not a git repo", sending the reader to check the one thing that was fine.
+if ! git --version >/dev/null 2>&1; then
+  echo "git is on this machine but will not run. On a Mac that usually means the" >&2
+  echo "Command Line Tools are missing. Run 'git --version' in a terminal and" >&2
+  echo "accept the installer it offers, then try again." >&2
+  exit 1
+fi
 
 if ! git -C "$PUBLISH_REPO" rev-parse --git-dir >/dev/null 2>&1; then
   echo "PUBLISH_REPO is not a git repo: $PUBLISH_REPO" >&2
@@ -66,17 +79,27 @@ if ! git -C "$PUBLISH_REPO" rev-parse --git-dir >/dev/null 2>&1; then
   exit 1
 fi
 
-# Note whether the folder already existed BEFORE creating it. A .gitignore holding
-# `*` is written only into a folder this script made, never into one that was
-# already there, because that folder may be someone's real work.
-OUT_DIR_EXISTED=no
-[ -d "$OUT_DIR" ] && OUT_DIR_EXISTED=yes
+PUB_KEY=$(cd "$PUBLISH_REPO" && cd "$(git rev-parse --git-common-dir)" 2>/dev/null && pwd -P)
+
+# A .gitignore holding `*` goes in only when the folder holds nothing but this
+# script's own files. Never write one into a folder that holds someone's work:
+# that is how the previous version would have hidden a Jekyll site's drafts.
+OUT_DIR_IS_OURS=yes
+if [ -d "$OUT_DIR" ]; then
+  for f in "$OUT_DIR"/* "$OUT_DIR"/.[!.]*; do
+    [ -e "$f" ] || continue
+    case "${f##*/}" in
+      run.log|candidates-*.md|.gitignore) ;;
+      *) OUT_DIR_IS_OURS=no ;;
+    esac
+  done
+fi
 mkdir -p "$OUT_DIR" || exit 1
 
 # OUT_DIR usually sits inside the repo you publish from, so an untracked folder of
 # your own notes would show in `git status` and could reach a public site through a
 # stray `git add -A`. Keep it out of git, but only when the folder is ours.
-if [ "$OUT_DIR_EXISTED" = "no" ] && [ ! -e "$OUT_DIR/.gitignore" ]; then
+if [ "$OUT_DIR_IS_OURS" = "yes" ] && [ ! -e "$OUT_DIR/.gitignore" ]; then
   printf '*\n' > "$OUT_DIR/.gitignore"
 fi
 
@@ -108,13 +131,20 @@ marker = os.environ["MARKER"]
 # entries, judged by that commit's own diff rather than by the state of the file
 # either side of it. Reading the file at each revision breaks across a rename,
 # because the old name holds the content and the new name did not exist yet.
+# errors="replace": one stray non-UTF-8 byte anywhere in this file's history would
+# otherwise raise, and the caller would report it as a MARKER problem forever.
+# --diff-merges=first-parent: without it `-p` prints NO diff for a merge commit, so
+# an entry added while resolving a pull conflict was invisible and the window
+# opened at whatever came before it.
 out = subprocess.run(
-    ["git", "log", "--follow", "-p", "--unified=0", "--format=%x00%H %cI", "--", target],
-    capture_output=True, text=True, cwd=repo,
-).stdout
+    ["git", "log", "--follow", "-p", "--unified=0", "--diff-merges=first-parent",
+     "--format=%x00%H %cI", "--", target],
+    capture_output=True, cwd=repo,
+).stdout.decode("utf-8", errors="replace")
 
 when = None
 net = 0
+in_hunk = False
 for line in out.splitlines():
     if line.startswith("\x00"):
         if when and net > 0:
@@ -123,11 +153,16 @@ for line in out.splitlines():
         parts = line[1:].split()
         when = parts[1] if len(parts) == 2 else None
         net = 0
-    elif line.startswith("+++") or line.startswith("---"):
-        continue
-    elif line.startswith("+"):
+        in_hunk = False
+    elif line.startswith("@@"):
+        # Only count between hunk headers. Skipping every line that starts with
+        # +++ or --- also swallowed real content beginning "++" or "--".
+        in_hunk = True
+    elif line.startswith("diff --git") or line.startswith("index "):
+        in_hunk = False
+    elif in_hunk and line.startswith("+"):
         net += line.count(marker)
-    elif line.startswith("-"):
+    elif in_hunk and line.startswith("-"):
         net -= line.count(marker)
 else:
     if when and net > 0:
@@ -166,23 +201,43 @@ fi
 FOUND=0
 REPOS=0
 SEEN=""
-for d in "${WATCH_DIRS[@]}"; do
-  git -C "$d" rev-parse --git-dir >/dev/null 2>&1 || continue
+while IFS= read -r d; do
+  [ -n "$d" ] || continue
+  # --show-toplevel, not --git-dir: --git-dir succeeds anywhere INSIDE a repo, so a
+  # plain folder sitting inside one was reported as a project of its own.
+  top=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null) || continue
+  [ "$(cd "$d" && pwd -P)" = "$(cd "$top" && pwd -P)" ] || continue
 
   # A git worktree shares its parent's object database, so --all in both would
   # list the same commits twice and double the count. Identify each repo by the
   # store it reads, and take only the first folder that points at a given one.
   key=$(cd "$d" && cd "$(git rev-parse --git-common-dir)" 2>/dev/null && pwd -P)
+
+  # Prefer the MAIN worktree's folder over a linked one, so the heading carries the
+  # project name rather than whichever scratch worktree the glob reached first.
+  main_top=$(dirname "$key")
+  if [ -d "$main_top" ] && [ "$(cd "$d" && pwd -P)" != "$main_top" ]; then
+    case "$SEEN" in
+      *"|$key|"*) ;;
+      *) [ -d "$main_top/.git" ] && d="$main_top" ;;
+    esac
+  fi
   case "$SEEN" in
     *"|$key|"*) continue ;;
   esac
   SEEN="$SEEN|$key|"
 
+  # Skip the publish repo itself. --since is inclusive, so its own publish commit
+  # comes back listed as work you have not written up.
+  [ "$key" = "$PUB_KEY" ] && continue
+
   REPOS=$((REPOS + 1))
-  # --all, or work committed on a branch you are not standing on is invisible and
-  # the script goes quiet about it. --since filters on committer date, so %cd is the
-  # date that matches the window; %ad would show an earlier date on a cherry-pick.
-  all=$(git -C "$d" log --all --since="$SINCE" --pretty=format:"  %cd  %s" --date=short 2>/dev/null)
+  # --branches, not --all. Work committed on a branch you are not standing on is
+  # otherwise invisible, but --all also walks refs/stash (two commits per stash,
+  # both dated now) and refs/remotes (other people's commits, pulled in by any
+  # fetch). --branches is your own local branches and nothing else.
+  # --since filters on committer date, so %cd is the date that matches the window.
+  all=$(git -C "$d" log --branches --since="$SINCE" --pretty=format:"  %cd  %s" --date=short 2>/dev/null)
   [ -z "$all" ] && continue
   n=$(printf '%s\n' "$all" | wc -l | tr -d ' ')
   FOUND=$((FOUND + n))
@@ -193,7 +248,9 @@ for d in "${WATCH_DIRS[@]}"; do
     [ "$n" -gt "$LIST_CAP" ] && echo "  ...and $((n - LIST_CAP)) more, not listed"
     echo
   } >> "$TMP"
-done
+done <<WATCHLIST
+$(WATCH_SAFE)
+WATCHLIST
 
 # A watch list that matches no repo at all looks the same as a quiet week, and
 # would stay quiet forever. Say so.
@@ -209,8 +266,10 @@ fi
 # set off a notification on its own.
 UNCOMMITTED=""
 SEEN_U=""
-for d in "${WATCH_DIRS[@]}"; do
-  git -C "$d" rev-parse --git-dir >/dev/null 2>&1 || continue
+while IFS= read -r d; do
+  [ -n "$d" ] || continue
+  topu=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null) || continue
+  [ "$(cd "$d" && pwd -P)" = "$(cd "$topu" && pwd -P)" ] || continue
   # A worktree has its own working files, so unlike the commit sweep above it is
   # worth reporting separately. Only skip an exact repeat of the same folder.
   keyu=$(cd "$d" && pwd -P)
@@ -222,7 +281,9 @@ for d in "${WATCH_DIRS[@]}"; do
   [ -n "$st" ] && UNCOMMITTED="${UNCOMMITTED}  $(basename "$d"):
 $(printf '%s' "$st" | sed 's/^/    /')
 "
-done
+done <<WATCHLIST
+$(WATCH_SAFE)
+WATCHLIST
 
 if [ "$FOUND" -eq 0 ]; then
   echo "[$DAY] nothing since the last publish ($SINCE). Silent." >> "$LOG"
